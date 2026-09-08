@@ -1,13 +1,14 @@
 import { useState, type FormEvent } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { ShieldCheck, ArrowLeft, Loader2, AlertCircle, Eye, EyeOff, UserPlus, LogIn } from 'lucide-react';
+import { FcGoogle } from 'react-icons/fc';
 import { useAuth } from '@/hooks/useAuth';
 import { Logo } from '@/components/Logo';
 
 type Mode = 'signin' | 'signup';
 
 export function AdminLoginPage() {
-  const { signIn, signUp } = useAuth();
+  const { signIn, signUp, signInWithGoogle } = useAuth();
   const navigate = useNavigate();
   const [mode, setMode] = useState<Mode>('signin');
   const [fullName, setFullName] = useState('');
@@ -54,6 +55,14 @@ export function AdminLoginPage() {
       return;
     }
     navigate('/admin/dashboard');
+  }
+
+  async function handleGoogle() {
+    setError(null);
+    setLoading(true);
+    const result = await signInWithGoogle();
+    setLoading(false);
+    if (result.error) setError(result.error);
   }
 
   return (
@@ -188,6 +197,21 @@ export function AdminLoginPage() {
                 : mode === 'signin' ? 'Sign in' : 'Create account'}
             </button>
           </form>
+
+          <div className="mt-4 flex items-center gap-3">
+            <div className="h-px flex-1 bg-ink-200" />
+            <span className="text-xs font-500 text-ink-400">or</span>
+            <div className="h-px flex-1 bg-ink-200" />
+          </div>
+
+          <button
+            onClick={handleGoogle}
+            disabled={loading}
+            className="mt-4 flex w-full items-center justify-center gap-2.5 rounded-lg border border-ink-200 bg-white px-4 py-2.5 text-sm font-600 text-ink-700 transition hover:bg-ink-50 disabled:opacity-60"
+          >
+            <FcGoogle className="h-5 w-5" />
+            Continue with Google
+          </button>
 
           <p className="mt-4 text-center text-sm text-ink-500">
             {mode === 'signin' ? (

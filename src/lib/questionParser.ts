@@ -213,6 +213,7 @@ export interface ReportRow {
   total_questions: number;
   submitted_at: string | null;
   time_taken_seconds: number | null;
+  end_reason: string | null;
 }
 
 function sanitizeFilename(title: string): string {
@@ -224,6 +225,18 @@ function formatTime(seconds: number | null): string {
   const m = Math.floor(seconds / 60);
   const s = seconds % 60;
   return `${m}m ${s}s`;
+}
+
+function formatEndReason(reason: string | null): string {
+  if (!reason) return '—';
+  const map: Record<string, string> = {
+    manual: 'Proper Submission',
+    timeout: 'Time Up',
+    tab_switch: 'Tab Switch (Malpractice)',
+    network_lost: 'Network Lost',
+    admin_stopped: 'Admin Stopped',
+  };
+  return map[reason] || reason;
 }
 
 function formatDate(dateStr: string | null): string {
@@ -240,6 +253,7 @@ export function exportReportToExcel(rows: ReportRow[], quizTitle: string, report
     'Marks Obtained': r.marks_obtained,
     'Total Marks': r.total_marks,
     Percentage: r.percentage,
+    'Submission Type': formatEndReason(r.end_reason),
     'Submission Time': formatDate(r.submitted_at),
     'Time Taken': formatTime(r.time_taken_seconds),
   }));
@@ -255,50 +269,77 @@ export function exportReportToWord(rows: ReportRow[], quizTitle: string, reportT
     ? 'Participant Report (Alphabetical Order)'
     : 'AI-Analyzed Ranked Report (By Score)';
 
-  const tableRows = rows.map((r) => `
-    <tr>
-      <td style="text-align:center;padding:6px 10px;border:1px solid #ddd">${r.rank}</td>
-      <td style="padding:6px 10px;border:1px solid #ddd">${r.full_name}</td>
-      <td style="padding:6px 10px;border:1px solid #ddd">${r.department || 'Not specified'}</td>
-      <td style="text-align:center;padding:6px 10px;border:1px solid #ddd">${r.answered_count} / ${r.total_questions}</td>
-      <td style="text-align:center;padding:6px 10px;border:1px solid #ddd">${r.marks_obtained} / ${r.total_marks}</td>
-      <td style="text-align:center;padding:6px 10px;border:1px solid #ddd">${r.percentage}%</td>
-      <td style="padding:6px 10px;border:1px solid #ddd">${formatDate(r.submitted_at)}</td>
-      <td style="text-align:center;padding:6px 10px;border:1px solid #ddd">${formatTime(r.time_taken_seconds)}</td>
-    </tr>`).join('');
+  const headers = ['Rank', 'Name', 'Department', 'Answered', 'Score', 'Percentage', 'Submission Type', 'Submitted At', 'Time Taken'];
+  const cellData = rows.map((r) => [
+    String(r.rank),
+    r.full_name,
+    r.department || 'Not specified',
+    `${r.answered_count} / ${r.total_questions}`,
+    `${r.marks_obtained} / ${r.total_marks}`,
+    `${r.percentage}%`,
+    formatEndReason(r.end_reason),
+    formatDate(r.submitted_at),
+    formatTime(r.time_taken_seconds),
+  ]);
 
-  const html = `<!DOCTYPE html>
-<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" xmlns="http://www.w3.org/TR/REC-html40">
-<head><meta charset="utf-8"><title>${reportTitle}</title>
-<style>
-  body { font-family: Calibri, Arial, sans-serif; font-size: 12px; color: #1a1a2e; }
-  h1 { font-size: 20px; color: #2546eb; margin-bottom: 4px; }
-  h2 { font-size: 14px; font-weight: normal; color: #666; margin-top: 0; }
-  table { border-collapse: collapse; width: 100%; margin-top: 16px; }
-  th { background: #2546eb; color: white; padding: 8px 10px; border: 1px solid #ddd; font-size: 11px; text-transform: uppercase; }
-  tr:nth-child(even) { background: #f8f9fa; }
-  .summary { margin-top: 12px; padding: 10px; background: #f0f4ff; border-radius: 4px; }
-</style></head>
-<body>
-  <h1>${quizTitle}</h1>
-  <h2>${reportTitle}</h2>
-  <div class="summary"><strong>Total Participants:</strong> ${rows.length}</div>
-  <table>
-    <thead><tr>
-      <th style="text-align:center">Rank</th>
-      <th>Name</th>
-      <th>Department</th>
-      <th>Answered</th>
-      <th>Score</th>
-      <th>Percentage</th>
-      <th>Submitted At</th>
-      <th>Time Taken</th>
-    </tr></thead>
-    <tbody>${tableRows}</tbody>
-  </table>
-</body></html>`;
+  function esc(s: string): string {
+    return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  }
 
-  const blob = new Blob([html], { type: 'application/msword' });
+  const headerCells = headers.map((h) =>
+    `      <w:tc><w:tcPr><w:shd w:val="clear" w:color="auto" w:fill="2546EB"/><w:tcW w:w="1200" w:type="dxa"/></w:tcPr><w:p><w:pPr><w:jc w:val="center"/></w:pPr><w:r><w:rPr><w:rFonts w:ascii="Calibri" w:h-ansi="Calibri"/><w:b/><w:color w:val="FFFFFF"/><w:sz w:val="20"/></w:rPr><w:t xml:space="preserve">${esc(h)}</w:t></w:r></w:p></w:tc>`
+  ).join('\n');
+
+  const dataRows = cellData.map((cells, i) => {
+    const rowBg = i % 2 === 0 ? 'F8F9FA' : 'FFFFFF';
+    const tcs = cells.map((c, ci) =>
+      `      <w:tc><w:tcPr><w:shd w:val="clear" w:color="auto" w:fill="${rowBg}"/><w:tcW w:w="1200" w:type="dxa"/></w:tcPr><w:p><w:pPr><w:jc w:val="${ci === 0 || ci >= 3 ? 'center' : 'left'}"/></w:pPr><w:r><w:rPr><w:rFonts w:ascii="Calibri" w:h-ansi="Calibri"/><w:sz w:val="20"/></w:rPr><w:t xml:space="preserve">${esc(c)}</w:t></w:r></w:p></w:tc>`
+    ).join('\n');
+    return `    <w:tr>\n${tcs}\n    </w:tr>`;
+  }).join('\n');
+
+  const xml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<?mso-application progid="Word.Document"?>
+<w:wordDocument xmlns:w="http://schemas.microsoft.com/office/word/2003/wordml" xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w10="urn:schemas-microsoft-com:office:word">
+  <o:DocumentProperties>
+    <o:Title>${esc(quizTitle)}</o:Title>
+  </o:DocumentProperties>
+  <w:styles>
+    <w:style w:type="paragraph" w:styleId="TitleStyle">
+      <w:rPr><w:rFonts w:ascii="Calibri" w:h-ansi="Calibri"/><w:b/><w:color w:val="2546EB"/><w:sz w:val="40"/></w:rPr>
+    </w:style>
+  </w:styles>
+  <w:body>
+    <w:p><w:pPr><w:pStyle w:val="TitleStyle"/></w:pPr><w:r><w:t xml:space="preserve">${esc(quizTitle)}</w:t></w:r></w:p>
+    <w:p><w:r><w:rPr><w:rFonts w:ascii="Calibri" w:h-ansi="Calibri"/><w:sz w:val="24"/><w:color w:val="666666"/></w:rPr><w:t xml:space="preserve">${esc(reportTitle)}</w:t></w:r></w:p>
+    <w:p><w:r><w:rPr><w:rFonts w:ascii="Calibri" w:h-ansi="Calibri"/><w:sz w:val="22"/></w:rPr><w:t xml:space="preserve">Total Participants: ${rows.length}</w:t></w:r></w:p>
+    <w:tbl>
+      <w:tblPr>
+        <w:tblW w:w="9000" w:type="dxa"/>
+        <w:tblBorders>
+          <w:top w:val="single" w:sz="4" w:color="DDDDDD"/>
+          <w:left w:val="single" w:sz="4" w:color="DDDDDD"/>
+          <w:bottom w:val="single" w:sz="4" w:color="DDDDDD"/>
+          <w:right w:val="single" w:sz="4" w:color="DDDDDD"/>
+          <w:insideH w:val="single" w:sz="4" w:color="DDDDDD"/>
+          <w:insideV w:val="single" w:sz="4" w:color="DDDDDD"/>
+        </w:tblBorders>
+      </w:tblPr>
+      <w:tblGrid>${headers.map(() => '<w:gridCol w:w="1200"/>').join('')}</w:tblGrid>
+    <w:tr>
+${headerCells}
+    </w:tr>
+${dataRows}
+    </w:tbl>
+    <w:p><w:r><w:rPr><w:rFonts w:ascii="Calibri" w:h-ansi="Calibri"/><w:sz w:val="18"/><w:color w:val="999999"/></w:rPr><w:t xml:space="preserve">Generated on ${new Date().toLocaleString()}</w:t></w:r></w:p>
+    <w:sectPr>
+      <w:pgSz w:w="12240" w:h="15840"/>
+      <w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/>
+    </w:sectPr>
+  </w:body>
+</w:wordDocument>`;
+
+  const blob = new Blob([xml], { type: 'application/msword' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
@@ -320,6 +361,7 @@ export function exportReportToPDF(rows: ReportRow[], quizTitle: string, reportTy
       <td style="text-align:center;padding:6px 10px;border:1px solid #ddd">${r.answered_count} / ${r.total_questions}</td>
       <td style="text-align:center;padding:6px 10px;border:1px solid #ddd">${r.marks_obtained} / ${r.total_marks}</td>
       <td style="text-align:center;padding:6px 10px;border:1px solid #ddd">${r.percentage}%</td>
+      <td style="padding:6px 10px;border:1px solid #ddd">${formatEndReason(r.end_reason)}</td>
       <td style="padding:6px 10px;border:1px solid #ddd;font-size:10px">${formatDate(r.submitted_at)}</td>
       <td style="text-align:center;padding:6px 10px;border:1px solid #ddd">${formatTime(r.time_taken_seconds)}</td>
     </tr>`).join('');
@@ -346,6 +388,7 @@ export function exportReportToPDF(rows: ReportRow[], quizTitle: string, reportTy
       <th>Answered</th>
       <th>Score</th>
       <th>Percentage</th>
+      <th>Submission Type</th>
       <th>Submitted At</th>
       <th>Time Taken</th>
     </tr></thead>

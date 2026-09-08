@@ -4,6 +4,7 @@ import {
   ArrowLeft, Users, Loader2, AlertCircle, CheckCircle2, Clock,
   XCircle, ArrowRight, KeyRound, UserCircle, RotateCw,
 } from 'lucide-react';
+import { FcGoogle } from 'react-icons/fc';
 import { supabase } from '@/lib/supabase';
 import { Logo } from '@/components/Logo';
 import { useToast } from '@/components/Toast';
@@ -53,6 +54,7 @@ export function ParticipantPage() {
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [googleLoading, setGoogleLoading] = useState(false);
 
   const fields: ParticipantField[] = quiz?.participant_fields?.length ? quiz.participant_fields : FALLBACK_FIELDS;
   const defaultFields = fields.filter((f) => f.isDefault);
@@ -144,6 +146,36 @@ export function ParticipantPage() {
     }
   }
 
+  // ---- Google sign-in to auto-fill details ----
+  async function handleGoogleSignIn() {
+    setGoogleLoading(true);
+    setError(null);
+    const { error: oauthError } = await supabase.auth.signInWithOAuth({
+      provider: 'google',
+      options: { redirectTo: window.location.origin + '/participant' },
+    });
+    if (oauthError) {
+      setError(oauthError.message);
+      setGoogleLoading(false);
+    }
+  }
+
+  // Auto-fill from Google profile on return
+  useEffect(() => {
+    if (step !== 'register') return;
+    supabase.auth.getSession().then(({ data }) => {
+      if (data.session?.user) {
+        const u = data.session.user;
+        setDefaultValues((prev) => ({
+          ...prev,
+          full_name: u.user_metadata?.full_name || u.user_metadata?.name || prev.full_name || '',
+          email: u.email || prev.email || '',
+        }));
+        setGoogleLoading(false);
+      }
+    });
+  }, [step]);
+
   // ---- Step 3: waiting room / rejoin polling ----
   useWaitingRoomPoll(participant?.id, (p, q) => {
     setParticipant(p);
@@ -191,6 +223,8 @@ export function ParticipantPage() {
               loading={loading} error={error}
               onSubmit={handleRegister}
               onBack={() => { setStep('code'); setError(null); }}
+              onGoogle={handleGoogleSignIn}
+              googleLoading={googleLoading}
             />
           )}
 
@@ -262,7 +296,7 @@ function CodeStep({ code, setCode, loading, error, onSubmit }: {
   );
 }
 
-function RegisterStep({ quiz, fields, defaultFields, customFields, defaultValues, setDefaultValues, customValues, setCustomValues, loading, error, onSubmit, onBack }: {
+function RegisterStep({ quiz, fields, defaultFields, customFields, defaultValues, setDefaultValues, customValues, setCustomValues, loading, error, onSubmit, onBack, onGoogle, googleLoading }: {
   quiz: QuizInfo;
   fields: ParticipantField[];
   defaultFields: ParticipantField[];
@@ -274,6 +308,8 @@ function RegisterStep({ quiz, fields, defaultFields, customFields, defaultValues
   loading: boolean; error: string | null;
   onSubmit: (e: React.FormEvent) => void;
   onBack: () => void;
+  onGoogle: () => void;
+  googleLoading: boolean;
 }) {
   function setDefault(key: string, val: string) {
     setDefaultValues((prev) => ({ ...prev, [key]: val }));
@@ -296,6 +332,22 @@ function RegisterStep({ quiz, fields, defaultFields, customFields, defaultValues
 
       <form onSubmit={onSubmit} className="rounded-2xl border border-ink-200/70 bg-white p-6 shadow-[0_1px_2px_rgba(16,20,28,0.04)]">
         {error && <ErrorBanner message={error} />}
+
+        <button
+          type="button"
+          onClick={onGoogle}
+          disabled={googleLoading}
+          className="mb-4 flex w-full items-center justify-center gap-2.5 rounded-lg border border-ink-200 bg-white px-4 py-2.5 text-sm font-600 text-ink-700 transition hover:bg-ink-50 disabled:opacity-60"
+        >
+          {googleLoading ? <Loader2 className="h-5 w-5 animate-spin" /> : <FcGoogle className="h-5 w-5" />}
+          Continue with Google
+        </button>
+
+        <div className="mb-4 flex items-center gap-3">
+          <div className="h-px flex-1 bg-ink-200" />
+          <span className="text-xs font-500 text-ink-400">or fill in manually</span>
+          <div className="h-px flex-1 bg-ink-200" />
+        </div>
 
         {defaultFields.map((f) => {
           if (f.defaultKey === 'department' && f.type === 'select') {

@@ -71,6 +71,7 @@ export function ResultsPanel({ quizId, quizTitle }: ResultsPanelProps) {
         total_questions: r.total_questions,
         submitted_at: r.submitted_at,
         time_taken_seconds: r.time_taken_seconds,
+        end_reason: r.end_reason,
       }));
   }, [results]);
 
@@ -94,6 +95,7 @@ export function ResultsPanel({ quizId, quizTitle }: ResultsPanelProps) {
         total_questions: r.total_questions,
         submitted_at: r.submitted_at,
         time_taken_seconds: r.time_taken_seconds,
+        end_reason: r.end_reason,
       }));
   }, [results]);
 
@@ -455,6 +457,7 @@ export function ResultsPanel({ quizId, quizTitle }: ResultsPanelProps) {
               <th className="px-4 py-3">Answered</th>
               <th className="px-4 py-3">Score</th>
               <th className="px-4 py-3">%</th>
+              <th className="hidden px-4 py-3 lg:table-cell">Submission Type</th>
               {reportType === 'ranked' && <th className="hidden px-4 py-3 sm:table-cell">Time Taken</th>}
               <th className="hidden px-4 py-3 md:table-cell">Submitted</th>
             </tr>
@@ -472,6 +475,9 @@ export function ResultsPanel({ quizId, quizTitle }: ResultsPanelProps) {
                 <td className="px-4 py-3 text-ink-600">{r.answered_count} / {r.total_questions}</td>
                 <td className="px-4 py-3 font-600 text-ink-900">{r.marks_obtained} / {r.total_marks}</td>
                 <td className="px-4 py-3 font-600 text-accent-600">{r.percentage}%</td>
+                <td className="hidden px-4 py-3 lg:table-cell">
+                  <SubmissionBadge reason={r.end_reason} />
+                </td>
                 {reportType === 'ranked' && (
                   <td className="hidden px-4 py-3 text-xs text-ink-500 sm:table-cell">
                     {r.time_taken_seconds !== null ? `${Math.floor(r.time_taken_seconds / 60)}m ${r.time_taken_seconds % 60}s` : '—'}
@@ -486,5 +492,22 @@ export function ResultsPanel({ quizId, quizTitle }: ResultsPanelProps) {
         </table>
       </div>
     </div>
+  );
+}
+
+function SubmissionBadge({ reason }: { reason: string | null }) {
+  if (!reason) return <span className="text-xs text-ink-400">—</span>;
+  const map: Record<string, { label: string; color: string }> = {
+    manual: { label: 'Proper Submission', color: 'bg-success-500/10 text-success-500' },
+    timeout: { label: 'Time Up', color: 'bg-warning-500/10 text-warning-500' },
+    tab_switch: { label: 'Tab Switch', color: 'bg-danger-500/10 text-danger-500' },
+    network_lost: { label: 'Network Lost', color: 'bg-danger-500/10 text-danger-500' },
+    admin_stopped: { label: 'Admin Stopped', color: 'bg-ink-100 text-ink-600' },
+  };
+  const info = map[reason] || { label: reason, color: 'bg-ink-100 text-ink-600' };
+  return (
+    <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-600 ${info.color}`}>
+      {info.label}
+    </span>
   );
 }

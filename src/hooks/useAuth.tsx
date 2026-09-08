@@ -83,6 +83,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return { error: null };
   }
 
+  async function signInWithGoogle() {
+    const { error } = await supabase.auth.signInWithOAuth({
+      provider: 'google',
+      options: { redirectTo: window.location.origin + '/admin/dashboard' },
+    });
+    if (error) return { error: error.message };
+    return { error: null };
+  }
+
   async function signOut() {
     await supabase.auth.signOut();
     setProfile(null);
@@ -96,6 +105,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     isAdmin: !!profile,
     signIn,
     signUp,
+    signInWithGoogle,
     signOut,
   };
 
