@@ -44,6 +44,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setUser(newSession?.user ?? null);
       if (newSession?.user) {
         (async () => {
+          const { data: existing } = await supabase
+            .from('admin_profiles')
+            .select('id')
+            .eq('id', newSession.user.id)
+            .maybeSingle();
+          if (!existing && localStorage.getItem('google_admin_signup') === 'true') {
+            localStorage.removeItem('google_admin_signup');
+            await supabase.from('admin_profiles').insert({
+              id: newSession.user.id,
+              email: newSession.user.email || '',
+              full_name: newSession.user.user_metadata?.full_name || newSession.user.user_metadata?.name || '',
+            });
+          }
           await loadProfile(newSession.user.id);
           setLoading(false);
         })();
@@ -88,7 +101,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       provider: 'google',
       options: { redirectTo: window.location.origin + '/admin/dashboard' },
     });
-    if (error) return { error: error.message };
+    if (error) {
+      if (error.message.toLowerCase().includes('google') || error.message.toLowerCase().includes('provider')) {
+        return { error: 'Google sign-in is not enabled yet. Please ask the project owner to enable Google authentication in the Supabase dashboard (Authentication > Providers > Google).' };
+      }
+      return { error: error.message };
+    }
+    localStorage.setItem('google_admin_signup', 'true');
     return { error: null };
   }
 

@@ -155,7 +155,11 @@ export function ParticipantPage() {
       options: { redirectTo: window.location.origin + '/participant' },
     });
     if (oauthError) {
-      setError(oauthError.message);
+      if (oauthError.message.toLowerCase().includes('google') || oauthError.message.toLowerCase().includes('provider')) {
+        setError('Google sign-in is not enabled yet. Please ask the quiz admin to enable Google authentication.');
+      } else {
+        setError(oauthError.message);
+      }
       setGoogleLoading(false);
     }
   }
