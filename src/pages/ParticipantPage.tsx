@@ -150,11 +150,15 @@ export function ParticipantPage() {
   async function handleGoogleSignIn() {
     setGoogleLoading(true);
     setError(null);
+    localStorage.setItem('google_participant_code', code.trim());
+    localStorage.setItem('google_participant_quiz', JSON.stringify(quiz));
     const { error: oauthError } = await supabase.auth.signInWithOAuth({
       provider: 'google',
       options: { redirectTo: window.location.origin + '/participant' },
     });
     if (oauthError) {
+      localStorage.removeItem('google_participant_code');
+      localStorage.removeItem('google_participant_quiz');
       if (oauthError.message.toLowerCase().includes('google') || oauthError.message.toLowerCase().includes('provider')) {
         setError('Google sign-in is not enabled yet. Please ask the quiz admin to enable Google authentication.');
       } else {
@@ -179,6 +183,31 @@ export function ParticipantPage() {
       }
     });
   }, [step]);
+
+  // Restore quiz state after Google OAuth redirect
+  useEffect(() => {
+    const savedCode = localStorage.getItem('google_participant_code');
+    const savedQuiz = localStorage.getItem('google_participant_quiz');
+    if (savedCode && savedQuiz && step === 'code') {
+      setCode(savedCode);
+      try {
+        const q = JSON.parse(savedQuiz) as QuizInfo;
+        setQuiz(q);
+        setStep('register');
+      } catch {
+        localStorage.removeItem('google_participant_code');
+        localStorage.removeItem('google_participant_quiz');
+      }
+    }
+  }, []);
+
+  // Clean up Google redirect storage on unmount
+  useEffect(() => {
+    return () => {
+      localStorage.removeItem('google_participant_code');
+      localStorage.removeItem('google_participant_quiz');
+    };
+  }, []);
 
   // ---- Step 3: waiting room / rejoin polling ----
   useWaitingRoomPoll(participant?.id, (p, q) => {

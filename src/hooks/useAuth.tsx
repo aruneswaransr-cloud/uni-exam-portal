@@ -97,17 +97,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }
 
   async function signInWithGoogle() {
+    localStorage.setItem('google_admin_signup', 'true');
     const { error } = await supabase.auth.signInWithOAuth({
       provider: 'google',
       options: { redirectTo: window.location.origin + '/admin/dashboard' },
     });
     if (error) {
+      localStorage.removeItem('google_admin_signup');
       if (error.message.toLowerCase().includes('google') || error.message.toLowerCase().includes('provider')) {
         return { error: 'Google sign-in is not enabled yet. Please ask the project owner to enable Google authentication in the Supabase dashboard (Authentication > Providers > Google).' };
       }
       return { error: error.message };
     }
-    localStorage.setItem('google_admin_signup', 'true');
     return { error: null };
   }
 
