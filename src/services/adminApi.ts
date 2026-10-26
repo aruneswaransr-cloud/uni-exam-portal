@@ -300,6 +300,64 @@ export async function getQuizMonitor(quizId: string) {
   return { ok: true as const, data };
 }
 
+export interface ParticipantReportParticipant {
+  participant_id: string;
+  full_name: string;
+  email: string;
+  phone: string;
+  register_number: string;
+  approved: boolean;
+  rejected: boolean;
+  attempt_id: string | null;
+  answered_count: number;
+  started_at: string | null;
+  submitted_at: string | null;
+  end_reason: string | null;
+  department: string | null;
+  custom_fields: Record<string, string> | null;
+}
+
+export interface ParticipantReportData {
+  quiz: {
+    title: string;
+    code: string | null;
+    quiz_date: string;
+    duration_minutes: number;
+    num_questions: number;
+    participant_fields: ParticipantField[];
+  };
+  participants: ParticipantReportParticipant[];
+}
+
+export async function getParticipantReport(quizId: string): Promise<{ ok: boolean; data?: ParticipantReportData; error?: string }> {
+  const { data, error } = await supabase.rpc('get_quiz_monitor', { p_quiz_id: quizId });
+  if (error) return { ok: false, error: error.message };
+  if (!data?.ok) return { ok: false, error: data?.error || 'You do not have permission to export this report.' };
+
+  const { data: quiz, error: quizError } = await supabase
+    .from('quizzes')
+    .select('title, code, quiz_date, duration_minutes, num_questions, participant_fields')
+    .eq('id', quizId)
+    .maybeSingle();
+  if (quizError) return { ok: false, error: quizError.message };
+  if (!quiz) return { ok: false, error: 'Quiz details could not be loaded.' };
+
+  return {
+    ok: true,
+    data: {
+      quiz: {
+        title: quiz.title,
+        code: quiz.code,
+        quiz_date: quiz.quiz_date,
+        duration_minutes: quiz.duration_minutes,
+        num_questions: quiz.num_questions,
+        participant_fields: (quiz.participant_fields as ParticipantField[]) || [],
+      },
+      participants: (data.participants || []) as ParticipantReportParticipant[],
+    },
+  };
+}
+
 export async function fetchParticipantDetails(participantId: string) {
   const { data, error } = await supabase
     .from('participants')

@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Loader2, Download, Trophy, Award, FileText, FileSpreadsheet, FileType, Sparkles, Users, Clock, Upload, Link2, X, CheckCircle2, KeyRound, Zap } from 'lucide-react';
-import { getResults, uploadAnswerKey, autoEvaluateQuiz } from '@/services/adminApi';
+import { Loader2, Download, FileDown, Trophy, Award, FileText, FileSpreadsheet, FileType, Sparkles, Users, Clock, Upload, Link2, X, CheckCircle2, KeyRound, Zap } from 'lucide-react';
+import { getResults, getParticipantReport, uploadAnswerKey, autoEvaluateQuiz, type ParticipantField, type ParticipantReportParticipant } from '@/services/adminApi';
 import { exportReportToExcel, exportReportToWord, exportReportToPDF, parseAnswerKeyFile, parseAnswerKeyText, type ReportRow, type AnswerKeyEntry } from '@/lib/questionParser';
 import { useToast } from '@/components/Toast';
+import { exportParticipantResponsesPdf, type ParticipantReportRow } from '@/lib/participantReportPdf';
 
 interface ResultRow {
   participant_id: string;
@@ -25,13 +26,18 @@ interface ResultRow {
 interface ResultsPanelProps {
   quizId: string;
   quizTitle: string;
+  quizCode: string | null;
+  quizDate: string;
+  quizDurationMinutes: number;
+  quizQuestionCount: number;
+  participantFields: ParticipantField[];
 }
 
 type ReportType = 'alphabetical' | 'ranked';
 type ExportFormat = 'excel' | 'word' | 'pdf';
 type KeyInputMode = 'file' | 'text' | 'link';
 
-export function ResultsPanel({ quizId, quizTitle }: ResultsPanelProps) {
+export function ResultsPanel({ quizId, quizTitle, quizCode, quizDate, quizDurationMinutes, quizQuestionCount, participantFields }: ResultsPanelProps) {
   const toast = useToast();
   const [results, setResults] = useState<ResultRow[]>([]);
   const [loading, setLoading] = useState(true);
@@ -199,13 +205,14 @@ export function ResultsPanel({ quizId, quizTitle }: ResultsPanelProps) {
   }
 
   if (loading) {
-    return <div className="flex justify-center py-8"><Loader2 className="h-6 w-6 animate-spin text-primary-600" /></div>;
+    return <div className="space-y-5"><ParticipantResponsesExport quizId={quizId} quizTitle={quizTitle} quizCode={quizCode} quizDate={quizDate} quizDurationMinutes={quizDurationMinutes} quizQuestionCount={quizQuestionCount} participantFields={participantFields} /><div className="flex justify-center py-8"><Loader2 className="h-6 w-6 animate-spin text-primary-600" /></div></div>;
   }
 
   if (results.length === 0) {
     return (
       <div>
-        <h3 className="font-display text-lg font-700 text-ink-900">Results & Ranking</h3>
+        <ParticipantResponsesExport quizId={quizId} quizTitle={quizTitle} quizCode={quizCode} quizDate={quizDate} quizDurationMinutes={quizDurationMinutes} quizQuestionCount={quizQuestionCount} participantFields={participantFields} />
+        <h3 className="mt-6 font-display text-lg font-700 text-ink-900">Results & Ranking</h3>
         <div className="mt-4 flex flex-col items-center justify-center rounded-xl border border-dashed border-ink-200 bg-white py-12 text-center">
           <FileText className="h-8 w-8 text-ink-300" />
           <p className="mt-2 text-sm font-500 text-ink-500">No evaluated results yet</p>
@@ -217,7 +224,8 @@ export function ResultsPanel({ quizId, quizTitle }: ResultsPanelProps) {
 
   return (
     <div>
-      <div className="flex flex-wrap items-start justify-between gap-4">
+      <ParticipantResponsesExport quizId={quizId} quizTitle={quizTitle} quizCode={quizCode} quizDate={quizDate} quizDurationMinutes={quizDurationMinutes} quizQuestionCount={quizQuestionCount} participantFields={participantFields} />
+      <div className="mt-6 flex flex-wrap items-start justify-between gap-4">
         <div>
           <h3 className="font-display text-lg font-700 text-ink-900">Results & Ranking</h3>
           <p className="mt-1 text-sm text-ink-500">{results.length} participants completed this quiz.</p>
@@ -493,6 +501,169 @@ export function ResultsPanel({ quizId, quizTitle }: ResultsPanelProps) {
       </div>
     </div>
   );
+}
+
+function ParticipantResponsesExport({
+  quizId,
+  quizTitle,
+  quizCode,
+  quizDate,
+  quizDurationMinutes,
+  quizQuestionCount,
+  participantFields,
+}: ResultsPanelProps) {
+  const toast = useToast();
+  const [participants, setParticipants] = useState<ParticipantReportParticipant[]>([]);
+  const [reportFields, setReportFields] = useState<ParticipantField[]>(participantFields);
+  const [loading, setLoading] = useState(true);
+  const [exporting, setExporting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [departmentFilter, setDepartmentFilter] = useState('all');
+  const [yearFilter, setYearFilter] = useState('all');
+  const [statusFilter, setStatusFilter] = useState('all');
+
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    getParticipantReport(quizId).then((result) => {
+      if (!active) return;
+      if (!result.ok || !result.data) {
+        setError(result.error || 'Participant records could not be loaded.');
+        setLoading(false);
+        return;
+      }
+      setParticipants(result.data.participants);
+      setReportFields(result.data.quiz.participant_fields);
+      setError(null);
+      setLoading(false);
+    }).catch(() => {
+      if (active) {
+        setError('Participant records could not be loaded.');
+        setLoading(false);
+      }
+    });
+    return () => { active = false; };
+  }, [quizId]);
+
+  const yearField = reportFields.find((field) => /year/i.test(`${field.id} ${field.label}`));
+  const departments = useMemo(() => Array.from(new Set(participants.map((participant) => participant.department?.trim()).filter((value): value is string => !!value))).sort(), [participants]);
+  const years = useMemo(() => Array.from(new Set(participants.map((participant) => getYearOfStudy(participant, yearField)).filter((value) => value !== 'N/A'))).sort(), [participants, yearField]);
+  const filteredParticipants = useMemo(() => participants.filter((participant) => {
+    const year = getYearOfStudy(participant, yearField);
+    return (departmentFilter === 'all' || participant.department === departmentFilter)
+      && (yearFilter === 'all' || year === yearFilter)
+      && (statusFilter === 'all' || getReportStatus(participant) === statusFilter);
+  }), [participants, yearField, departmentFilter, yearFilter, statusFilter]);
+
+  async function handleExport() {
+    if (loading || exporting) return;
+    if (error) {
+      toast.show(error, 'error');
+      return;
+    }
+    if (participants.length === 0) {
+      toast.show('No participants are available for this quiz.', 'error');
+      return;
+    }
+    if (filteredParticipants.length === 0) {
+      toast.show('No participants match the selected filters.', 'error');
+      return;
+    }
+
+    setExporting(true);
+    try {
+      const rows: ParticipantReportRow[] = filteredParticipants.map((participant) => ({
+        name: participant.full_name,
+        email: participant.email,
+        phone: participant.phone,
+        department: participant.department || 'N/A',
+        yearOfStudy: getYearOfStudy(participant, yearField),
+        device: 'N/A',
+        duration: formatAttemptDuration(participant.started_at, participant.submitted_at),
+        questionsSubmitted: `${participant.answered_count ?? 0} / ${quizQuestionCount}`,
+        status: getReportStatus(participant),
+        unwantedActivity: getUnwantedActivity(participant.end_reason),
+      }));
+      const submittedCount = filteredParticipants.filter((participant) => !!participant.submitted_at).length;
+      const autoSubmittedCount = filteredParticipants.filter((participant) => !!participant.submitted_at && participant.end_reason !== 'manual').length;
+      exportParticipantResponsesPdf({
+        title: quizTitle,
+        code: quizCode,
+        examinationDate: quizDate,
+        registeredCount: filteredParticipants.length,
+        submittedCount,
+        autoSubmittedCount,
+      }, rows);
+      toast.show('Participant responses PDF downloaded.', 'success');
+    } catch (exportError) {
+      toast.show(exportError instanceof Error ? exportError.message : 'PDF generation failed.', 'error');
+    } finally {
+      setExporting(false);
+    }
+  }
+
+  return (
+    <section className="rounded-2xl border border-primary-200 bg-primary-50/40 p-5">
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <div className="flex items-center gap-2"><FileDown className="h-5 w-5 text-primary-600" /><h3 className="font-display text-lg font-700 text-ink-900">Participant responses report</h3></div>
+          <p className="mt-1 text-sm text-ink-500">Export every registered participant, including those without a saved attempt.</p>
+        </div>
+        <button onClick={() => void handleExport()} disabled={loading || exporting || !!error || filteredParticipants.length === 0} className="flex items-center gap-2 rounded-lg bg-primary-600 px-4 py-2.5 text-sm font-600 text-white transition hover:bg-primary-700 disabled:cursor-not-allowed disabled:opacity-50">
+          {exporting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />} Export Participant Responses PDF
+        </button>
+      </div>
+      {error ? <p className="mt-4 rounded-lg border border-danger-500/20 bg-danger-500/5 px-3 py-2 text-sm text-danger-500">{error}</p> : loading ? <p className="mt-4 flex items-center gap-2 text-sm text-ink-500"><Loader2 className="h-4 w-4 animate-spin" /> Loading participant records…</p> : (
+        <>
+          <div className="mt-4 grid gap-3 sm:grid-cols-3">
+            <FilterSelect label="Department" value={departmentFilter} options={departments} onChange={setDepartmentFilter} />
+            <FilterSelect label="Year of study" value={yearFilter} options={years} onChange={setYearFilter} />
+            <FilterSelect label="Examination status" value={statusFilter} options={['Submitted', 'Auto-submitted', 'In progress', 'Not started', 'Waiting approval', 'Rejected']} onChange={setStatusFilter} />
+          </div>
+          <div className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-xs text-ink-500">
+            <span>{filteredParticipants.length} selected</span><span>{filteredParticipants.filter((participant) => !!participant.submitted_at).length} submitted</span><span>{filteredParticipants.filter((participant) => !!participant.submitted_at && participant.end_reason !== 'manual').length} auto-submitted</span>
+            {!yearField && <span>Year of study is not stored for this quiz.</span>}
+            {!participants.some((participant) => (participant.answered_count ?? 0) > 0) && <span className="text-warning-500">No saved response records are available for this quiz.</span>}
+            <span>Device used is not stored; exported as N/A.</span>
+          </div>
+        </>
+      )}
+    </section>
+  );
+}
+
+function FilterSelect({ label, value, options, onChange }: { label: string; value: string; options: string[]; onChange: (value: string) => void }) {
+  return <label className="block text-sm font-500 text-ink-700">{label}<select value={value} onChange={(event) => onChange(event.target.value)} className="mt-1.5 w-full rounded-lg border border-ink-200 bg-white px-3 py-2 text-sm text-ink-800 outline-none focus:border-primary-400 focus:ring-2 focus:ring-primary-100"><option value="all">All</option>{options.map((option) => <option key={option} value={option}>{option}</option>)}</select></label>;
+}
+
+function getYearOfStudy(participant: ParticipantReportParticipant, field: ParticipantField | undefined): string {
+  if (!field) return 'N/A';
+  const value = participant.custom_fields?.[field.id];
+  return value?.trim() || 'N/A';
+}
+
+function getReportStatus(participant: ParticipantReportParticipant): string {
+  if (participant.rejected) return 'Rejected';
+  if (participant.submitted_at && participant.end_reason !== 'manual') return 'Auto-submitted';
+  if (participant.submitted_at) return 'Submitted';
+  if (participant.attempt_id) return 'In progress';
+  return participant.approved ? 'Not started' : 'Waiting approval';
+}
+
+function formatAttemptDuration(startedAt: string | null, submittedAt: string | null): string {
+  if (!startedAt || !submittedAt) return 'N/A';
+  const seconds = Math.max(0, Math.floor((new Date(submittedAt).getTime() - new Date(startedAt).getTime()) / 1000));
+  return `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
+}
+
+function getUnwantedActivity(reason: string | null): string {
+  const labels: Record<string, string> = {
+    tab_switch: 'Auto-submitted — Left the examination window / switched tab',
+    network_lost: 'Auto-submitted — Network connection lost',
+    timeout: 'Auto-submitted — Examination time expired',
+    admin_stopped: 'Auto-submitted — Examination stopped by administrator',
+  };
+  return reason && reason !== 'manual' ? labels[reason] || `Auto-submitted — ${reason}` : 'N/A';
 }
 
 function SubmissionBadge({ reason }: { reason: string | null }) {
