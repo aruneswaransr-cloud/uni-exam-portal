@@ -5,6 +5,16 @@ import type { AdminProfile, AuthContextValue } from '@/types/auth';
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
+// Network-level failures (offline, blocked, or missing database connection) reach
+// the client as a TypeError from fetch; translate them instead of surfacing
+// the browser's raw "Failed to fetch" text.
+function friendlyAuthError(message: string): string {
+  if (/failed to fetch|networkerror|load failed/i.test(message)) {
+    return 'Cannot reach the examination server. Check your internet connection, then try again. If this keeps happening, the database connection may be unavailable — reopen the project so it reconnects.';
+  }
+  return message;
+}
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
   const [user, setUser] = useState<User | null>(null);
@@ -57,18 +67,28 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   async function signIn(email: string, password: string) {
-    const { error } = await supabase.auth.signInWithPassword({ email, password });
-    if (error) return { error: error.message };
-    return { error: null };
+    try {
+      const { error } = await supabase.auth.signInWithPassword({ email, password });
+      if (error) return { error: friendlyAuthError(error.message) };
+      return { error: null };
+    } catch (err) {
+      return { error: friendlyAuthError(err instanceof Error ? err.message : 'Sign-in failed. Please try again.') };
+    }
   }
 
   async function signUp(email: string, password: string, fullName: string) {
-    const { data, error } = await supabase.auth.signUp({
-      email,
-      password,
-      options: { data: { full_name: fullName } },
-    });
-    if (error) return { error: error.message };
+    let data: Awaited<ReturnType<typeof supabase.auth.signUp>>['data'];
+    try {
+      const result = await supabase.auth.signUp({
+        email,
+        password,
+        options: { data: { full_name: fullName } },
+      });
+      data = result.data;
+      if (result.error) return { error: friendlyAuthError(result.error.message) };
+    } catch (err) {
+      return { error: friendlyAuthError(err instanceof Error ? err.message : 'Sign-up failed. Please try again.') };
+    }
     if (!data.user) return { error: 'Sign-up failed. Please try again.' };
 
     // Create the admin profile row. RLS allows a user to insert their own row.
@@ -78,7 +98,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       full_name: fullName,
     });
     if (profileError) {
-      return { error: 'Account created but profile setup failed: ' + profileError.message };
+      return { error: 'Account created but profile setup failed: ' + friendlyAuthError(profileError.message) };
     }
     return { error: null };
   }
